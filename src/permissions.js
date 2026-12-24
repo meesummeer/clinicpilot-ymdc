@@ -49,7 +49,7 @@ export const ACTIONS = {
   'billing.edit': ['admin', 'manager', 'csr'],
   'billing.delete': ['admin'],
   // Patient profile tabs (mirrors the database policies in migration_v18)
-  'soap.view': ['admin', 'doctor', 'manager'],
+  'soap.view': ['admin', 'doctor', 'manager', 'csr'],
   'soap.write': ['admin', 'doctor', 'manager'],
   'soap.delete': ['admin'],
   'plan.view': ['admin', 'ceo', 'doctor', 'manager', 'csr'],

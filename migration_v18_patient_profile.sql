@@ -7,7 +7,8 @@
 --                            not revenue; real payments are still entered in Billing)
 --
 -- Who can do what (effective role: a csr with has_expenses_access = "manager"):
---   SOAP notes        read + write: admin, doctor, manager        delete: admin
+--   SOAP notes        read: admin, doctor, manager, csr
+--                     write: admin, doctor, manager               delete: admin
 --   Treatment plans   read: admin, ceo, doctor, manager, csr
 --                     write: admin, doctor, manager               delete: admin
 --   Pending payments  read + write: admin, manager, csr           delete: admin
@@ -94,7 +95,7 @@ end $$;
 -- SOAP notes
 drop policy if exists soap_select on public.patient_soap_notes;
 create policy soap_select on public.patient_soap_notes for select to authenticated
-  using (public.pp_role() in ('admin','doctor','manager'));
+  using (public.pp_role() in ('admin','doctor','manager','csr'));
 drop policy if exists soap_insert on public.patient_soap_notes;
 create policy soap_insert on public.patient_soap_notes for insert to authenticated
   with check (public.pp_role() in ('admin','doctor','manager'));
