@@ -1,18 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '../lib/supabaseClient';
+import { useSearchParams } from 'react-router-dom';
+import { supabase, fetchAllRows } from '../lib/supabaseClient';
 import { formatDateDMY } from '../lib/formatters';
+import PatientProfile from '../components/PatientProfile';
 
 function emptyEditForm() {
   return { name: '', phone: '', gender: '', age: '' };
 }
 
-export default function Patients({ userEmail }) {
+export default function Patients({ userEmail, profile }) {
   const canDelete = userEmail === 'meesummir@icloud.com';
 
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  // selected = { patient, tab, invoiceId } while the profile window is open
   const [selected, setSelected] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [editingPatient, setEditingPatient] = useState(null);
   const [editForm, setEditForm] = useState(emptyEditForm());
@@ -21,9 +25,7 @@ export default function Patients({ userEmail }) {
 
   function loadPatients() {
     setLoading(true);
-    supabase
-      .from('patient_last_visit')
-      .select('*')
+    fetchAllRows(() => supabase.from('patient_last_visit').select('*').order('patient_id'))
       .then(({ data, error }) => {
         if (error) console.error(error.message);
         setPatients(data || []);
@@ -32,6 +34,26 @@ export default function Patients({ userEmail }) {
   }
 
   useEffect(loadPatients, []);
+
+  // Deep link from Billing: /patients?patient=<id>&tab=billing&invoice=<billing id>
+  // opens that patient's profile on the requested tab.
+  useEffect(() => {
+    const wanted = searchParams.get('patient');
+    if (!wanted || loading) return;
+    const tab = searchParams.get('tab') || 'bio';
+    const invoiceId = searchParams.get('invoice') || null;
+    const found = patients.find((p) => p.patient_id === wanted);
+    if (found) {
+      setSelected({ patient: found, tab, invoiceId });
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    // Not in the list (e.g. a brand-new patient): read the patient directly.
+    supabase.from('patients').select('id, name, phone, gender, age').eq('id', wanted).maybeSingle().then(({ data }) => {
+      if (data) setSelected({ patient: { ...data, patient_id: data.id }, tab, invoiceId });
+      setSearchParams({}, { replace: true });
+    });
+  }, [searchParams, patients, loading, setSearchParams]);
 
   const sorted = useMemo(() => {
     return [...patients].sort((a, b) => {
@@ -86,7 +108,7 @@ export default function Patients({ userEmail }) {
     const { error: updateError } = await supabase
       .from('patients')
       .update(payload)
-      .eq('id', editingPatient.id);
+      .eq('id', editingPatient.patient_id);
 
     setEditSaving(false);
     if (updateError) {
@@ -99,7 +121,7 @@ export default function Patients({ userEmail }) {
 
   async function handleDelete(patient) {
     if (!window.confirm("Delete this patient record? This can't be undone.")) return;
-    const { error: deleteError } = await supabase.from('patients').delete().eq('id', patient.id);
+    const { error: deleteError } = await supabase.from('patients').delete().eq('id', patient.patient_id);
     if (deleteError) {
       alert(deleteError.message);
       return;
@@ -178,7 +200,7 @@ export default function Patients({ userEmail }) {
             </thead>
             <tbody>
               {filtered.map((p) => (
-                <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => setSelected(p)}>
+                <tr key={p.patient_id} style={{ cursor: 'pointer' }} onClick={() => setSelected({ patient: p, tab: 'bio', invoiceId: null })}>
                   <td>{p.name}</td>
                   <td>{p.phone || '—'}</td>
                   <td>{p.age != null ? p.age : '—'}</td>
@@ -202,32 +224,15 @@ export default function Patients({ userEmail }) {
       </div>
 
       {selected && (
-        <div className="modal-overlay" onClick={() => setSelected(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>{selected.name}</h3>
-            <div className="modal-field">
-              <span className="label">Gender</span>
-              <span className="value">{selected.gender || 'Not recorded'}</span>
-            </div>
-            <div className="modal-field">
-              <span className="label">Phone</span>
-              <span className="value">{selected.phone || '—'}</span>
-            </div>
-            <div className="modal-field">
-              <span className="label">Age</span>
-              <span className="value">{selected.age != null ? selected.age : '—'}</span>
-            </div>
-            <div className="modal-field">
-              <span className="label">Last Visit</span>
-              <span className="value">{selected.last_visit_date ? formatDateDMY(selected.last_visit_date) : '—'}</span>
-            </div>
-            <div className="modal-field">
-              <span className="label">Last Procedure</span>
-              <span className="value">{selected.last_procedure || '—'}</span>
-            </div>
-            <button className="btn-secondary" style={{ marginTop: 16 }} onClick={() => setSelected(null)}>Close</button>
-          </div>
-        </div>
+        <PatientProfile
+          key={selected.patient.patient_id}
+          patient={selected.patient}
+          profile={profile}
+          initialTab={selected.tab}
+          highlightInvoiceId={selected.invoiceId}
+          onEditPatient={canDelete ? () => { const p = selected.patient; setSelected(null); openEdit(p); window.scrollTo({ top: 0, behavior: 'smooth' }); } : undefined}
+          onClose={() => setSelected(null)}
+        />
       )}
     </div>
   );

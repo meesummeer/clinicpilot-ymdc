@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase, fetchAllRows } from '../lib/supabaseClient';
 import BillingForm from '../components/BillingForm';
 import InvoiceView from '../components/InvoiceView';
@@ -26,6 +27,7 @@ function PartialNote({ row }) {
 }
 
 export default function Billing({ profile }) {
+  const navigate = useNavigate();
   const [doctors, setDoctors] = useState([]);
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -121,6 +123,32 @@ export default function Billing({ profile }) {
     if (!canEditEntry) return;
     setEditingEntry(entry);
     setShowForm(true);
+  }
+
+  // Clicking "Invoice" opens that patient's profile on its Billing tab
+  // (Patients > profile > Billing), with this invoice highlighted. The
+  // receipt can be printed from there. If the patient record can't be
+  // found, fall back to the plain receipt so nothing is lost.
+  async function openPatientBilling(entry) {
+    const phone = (entry.patient_phone || '').trim();
+    let match = null;
+    if (phone) {
+      const { data } = await supabase.from('patients').select('id, name, phone').eq('phone', phone);
+      if (data && data.length) match = data.find((p) => p.name === entry.patient_name) || data[0];
+    } else {
+      // Old bills often have no phone saved: match on the exact name, but only
+      // if exactly one patient has it — never guess between two people.
+      const escaped = (entry.patient_name || '').trim().replace(/[\\%_]/g, (c) => '\\' + c);
+      const { data } = await supabase.from('patients').select('id, name, phone').ilike('name', escaped);
+      if (data && data.length === 1) match = data[0];
+    }
+    if (!match) {
+      setToast({ kind: 'error', message: "This invoice isn't linked to a patient record — showing the receipt instead" });
+      setInvoiceAutoPrint(false);
+      setInvoiceEntry(entry);
+      return;
+    }
+    navigate(`/patients?patient=${match.id}&tab=billing&invoice=${entry.id}`);
   }
 
   async function handleDeleteEntry(entry) {
@@ -376,10 +404,7 @@ export default function Billing({ profile }) {
                   <td>
                     <button
                       className="btn-secondary"
-                      onClick={() => {
-                        setInvoiceAutoPrint(false);
-                        setInvoiceEntry(e);
-                      }}
+                      onClick={() => openPatientBilling(e)}
                     >
                       Invoice
                     </button>

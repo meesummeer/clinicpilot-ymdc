@@ -48,6 +48,16 @@ export const ACTIONS = {
   'billing.create': ['admin', 'manager', 'csr'],
   'billing.edit': ['admin', 'manager', 'csr'],
   'billing.delete': ['admin'],
+  // Patient profile tabs (mirrors the database policies in migration_v18)
+  'soap.view': ['admin', 'doctor', 'manager'],
+  'soap.write': ['admin', 'doctor', 'manager'],
+  'soap.delete': ['admin'],
+  'plan.view': ['admin', 'ceo', 'doctor', 'manager', 'csr'],
+  'plan.write': ['admin', 'doctor', 'manager'],
+  'plan.delete': ['admin'],
+  'pending.view': ['admin', 'ceo', 'manager', 'csr'],
+  'pending.write': ['admin', 'manager', 'csr'],
+  'pending.delete': ['admin'],
 };
 
 export function can(profile, action) {
