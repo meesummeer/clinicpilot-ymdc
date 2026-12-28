@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import {
   isDateWithinDoctorSchedule,
@@ -58,6 +58,63 @@ export default function AppointmentForm({ doctors, onSaved, onCancel, profileId,
     setForm((f) => ({ ...f, [field]: value }));
   }
 
+  // Patient autocomplete — typing in Name or Phone searches the existing
+  // patients list; picking a result fills both fields. Free typing still works
+  // for brand-new patients.
+  const [searchField, setSearchField] = useState(null); // 'name' | 'phone' | null
+  const [patientResults, setPatientResults] = useState([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickedPatient, setPickedPatient] = useState(!!editing);
+  const pickerRef = useRef(null);
+
+  useEffect(() => {
+    const query = (searchField === 'phone' ? form.patient_phone : form.patient_name).trim();
+    if (!searchField || query.length < 2) {
+      setPatientResults([]);
+      setPickerOpen(false);
+      return;
+    }
+    const timeout = setTimeout(async () => {
+      const safe = query.replace(/[,()%]/g, '');
+      if (!safe) return;
+      const { data, error: searchError } = await supabase
+        .from('patients')
+        .select('id, name, phone, age')
+        .or(`name.ilike.%${safe}%,phone.ilike.%${safe}%`)
+        .order('name')
+        .limit(8);
+      if (searchError) {
+        console.error(searchError.message);
+        return;
+      }
+      setPatientResults(data || []);
+      setPickerOpen(true);
+    }, 250);
+    return () => clearTimeout(timeout);
+  }, [searchField, form.patient_name, form.patient_phone]);
+
+  useEffect(() => {
+    function onDown(e) {
+      if (pickerRef.current && !pickerRef.current.contains(e.target)) setPickerOpen(false);
+    }
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, []);
+
+  function pickPatient(p) {
+    setForm((f) => ({ ...f, patient_name: p.name, patient_phone: p.phone || '' }));
+    setSearchField(null);
+    setPatientResults([]);
+    setPickerOpen(false);
+    setPickedPatient(true);
+  }
+
+  function typePatient(field, value) {
+    update(field, value);
+    setSearchField(field === 'patient_phone' ? 'phone' : 'name');
+    setPickedPatient(false);
+  }
+
   function handleStartTimeChange(value) {
     setForm((f) => {
       const autoEnd = addMinutesToTime(value, 30);
@@ -106,19 +163,40 @@ export default function AppointmentForm({ doctors, onSaved, onCancel, profileId,
       <h3 style={{ marginTop: 0 }}>{editing ? 'Edit Appointment' : 'New Appointment'}</h3>
       {error && <div className="error-text">{error}</div>}
       <div className="filters-row">
-        <div className="filter-field">
+        <div className="filter-field" style={{ position: 'relative' }} ref={pickerRef}>
           <label>Patient Name</label>
           <input
             value={form.patient_name}
-            onChange={(e) => update('patient_name', e.target.value)}
+            onChange={(e) => typePatient('patient_name', e.target.value)}
+            placeholder="Search existing patient…"
+            autoComplete="off"
             required
           />
+          {pickerOpen && (
+            <div className="patient-search-dropdown" style={{ minWidth: 320 }}>
+              {patientResults.length === 0 ? (
+                <div className="patient-search-empty">No matching patients — will be saved as typed</div>
+              ) : (
+                patientResults.map((p) => (
+                  <button type="button" key={p.id} className="patient-search-result" onClick={() => pickPatient(p)}>
+                    <span className="patient-search-name">{p.name}</span>
+                    <span className="patient-search-phone">{p.phone || '—'}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+          {!editing && form.patient_name && !pickedPatient && (
+            <span style={{ fontSize: 11, color: '#999' }}>New patient (not in list)</span>
+          )}
         </div>
         <div className="filter-field">
           <label>Phone</label>
           <input
             value={form.patient_phone}
-            onChange={(e) => update('patient_phone', e.target.value)}
+            onChange={(e) => typePatient('patient_phone', e.target.value)}
+            placeholder="Search by number…"
+            autoComplete="off"
           />
         </div>
         <div className="filter-field">
