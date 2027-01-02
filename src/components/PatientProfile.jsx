@@ -414,16 +414,26 @@ function BillingTab({ patient, profile, highlightInvoiceId }) {
     const byPhone = patient.phone
       ? await fetchAllRows(() => supabase.from('billing').select('*, doctors(name, color_hex)').eq('patient_phone', patient.phone).order('id'))
       : { data: [], error: null };
+    // Names are compared ignoring case, spaces at the ends and doubled spaces,
+    // so "Ayesha " or "ayesha" on a bill still belongs to "Ayesha".
+    const norm = (s) => (s || '').trim().replace(/\s+/g, ' ').toLowerCase();
     const escaped = (patient.name || '').trim().replace(/[\\%_]/g, (c) => '\\' + c);
-    const byName = await fetchAllRows(() => supabase.from('billing').select('*, doctors(name, color_hex)').ilike('patient_name', escaped).order('id'));
+    const byName = await fetchAllRows(() => supabase.from('billing').select('*, doctors(name, color_hex)').ilike('patient_name', `%${escaped}%`).order('id'));
     const e = byPhone.error || byName.error;
     if (e) { setError(errText(e)); setInvoices([]); return; }
     const seen = new Set();
-    const merged = [...byPhone.data, ...byName.data.filter((b) => !b.patient_phone || !b.patient_phone.trim())]
-      .filter((b) => (seen.has(b.id) ? false : seen.add(b.id)))
-      .sort((x, y) => (x.billing_date < y.billing_date ? 1 : x.billing_date > y.billing_date ? -1 : 0));
+    const nameMatches = byName.data.filter((b) => norm(b.patient_name) === norm(patient.name) && (!b.patient_phone || !b.patient_phone.trim()));
+    const merged = [...byPhone.data, ...nameMatches]
+      .filter((b) => (seen.has(b.id) ? false : seen.add(b.id)));
+    // The invoice the user clicked must always be shown, even if its name or
+    // phone doesn't line up exactly with the patient record.
+    if (highlightInvoiceId && !merged.some((b) => String(b.id) === String(highlightInvoiceId))) {
+      const { data: hb } = await supabase.from('billing').select('*, doctors(name, color_hex)').eq('id', highlightInvoiceId).maybeSingle();
+      if (hb) merged.push(hb);
+    }
+    merged.sort((x, y) => (x.billing_date < y.billing_date ? 1 : x.billing_date > y.billing_date ? -1 : 0));
     setInvoices(merged);
-  }, [patient.phone, patient.name]);
+  }, [patient.phone, patient.name, highlightInvoiceId]);
 
   const loadPending = useCallback(() => {
     if (!canViewPending) { setPending([]); return; }
@@ -504,7 +514,7 @@ function BillingTab({ patient, profile, highlightInvoiceId }) {
           <thead><tr><th>Ref No.</th><th>Date</th><th>Service</th><th>Doctor</th><th>Method</th><th>Amount</th><th></th></tr></thead>
           <tbody>
             {invoices.map((b) => (
-              <tr key={b.id} className={b.id === highlightInvoiceId ? 'profile-row-highlight' : ''} ref={b.id === highlightInvoiceId ? (el) => el && el.scrollIntoView({ block: 'center' }) : undefined}>
+              <tr key={b.id} className={highlightInvoiceId && String(b.id) === String(highlightInvoiceId) ? 'profile-row-highlight' : ''} ref={highlightInvoiceId && String(b.id) === String(highlightInvoiceId) ? (el) => el && el.scrollIntoView({ block: 'center' }) : undefined}>
                 <td>{b.invoice_ref || '—'}</td>
                 <td>{formatDateDMY(b.billing_date)}</td>
                 <td>{b.service || '—'}</td>
